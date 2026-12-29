@@ -1,4 +1,5 @@
 # Shows drafts on the private preview site. The public site is published separately from main.
+# Only main may use the server login, so a draft branch asks main's publish_draft job to show its pages.
 include:
   - project: docker-compose/ci-templates
     ref: main
@@ -11,10 +12,34 @@ variables:
   STATIC_SITE_SLUG: website-preview
   STATIC_SITE_SOURCE: website
 
+preview:
+  stage: deploy
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^auto-blog-/'
+  variables:
+    PREVIEW_REF: $CI_COMMIT_BRANCH
+  trigger:
+    project: $CI_PROJECT_PATH
+    branch: $CI_DEFAULT_BRANCH
+    strategy: depend
+
 publish_static_site:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $PREVIEW_REF == null'
+
+publish_draft:
+  extends: publish_static_site
   environment:
     name: preview
     url: https://preview.mcgovern.network/
   rules:
-    - if: '$CI_COMMIT_BRANCH =~ /^auto-blog-/'
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $PREVIEW_REF'
+  before_script:
+    - !reference [publish_static_site, before_script]
+    - |
+      set -eu
+      case "$PREVIEW_REF" in *[!A-Za-z0-9._-]*) echo "Invalid branch name" >&2; exit 1 ;; auto-blog-*) ;; *) echo "Not a draft branch" >&2; exit 1 ;; esac
+      apk add --no-cache git
+      git clone -q --depth 1 --branch "$PREVIEW_REF" "$CI_REPOSITORY_URL" /tmp/draft
+      export CI_COMMIT_SHA="$(git -C /tmp/draft rev-parse HEAD)"
+      export STATIC_SITE_SOURCE=/tmp/draft/website
