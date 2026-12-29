@@ -1,0 +1,20 @@
+# Shows drafts on the private preview site. The public site is published separately from main.
+include:
+  - project: docker-compose/ci-templates
+    ref: main
+    file: /templates/static-site-publish.yml
+
+stages:
+  - deploy
+
+variables:
+  STATIC_SITE_SLUG: website-preview
+  STATIC_SITE_SOURCE: website
+
+publish_static_site:
+  environment:
+    name: preview
+    url: https://preview.mcgovern.network/
+  rules:
+    - if: '$CI_COMMIT_BRANCH =~ /^auto-blog-/'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
