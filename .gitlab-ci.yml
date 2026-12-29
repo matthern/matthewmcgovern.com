@@ -16,12 +16,27 @@ preview:
   stage: deploy
   rules:
     - if: '$CI_COMMIT_BRANCH =~ /^auto-blog-/'
-  variables:
-    PREVIEW_REF: $CI_COMMIT_BRANCH
-  trigger:
-    project: $CI_PROJECT_PATH
-    branch: $CI_DEFAULT_BRANCH
-    strategy: depend
+  image: alpine:3.20.3
+  tags:
+    - shared
+  script:
+    - apk add --no-cache curl jq
+    # A project cannot use "trigger:" on itself, so this uses the API, then waits for the result.
+    - |
+      set -eu
+      api="$CI_API_V4_URL/projects/$CI_PROJECT_ID"
+      id=$(curl -fsS --form-string "token=$CI_JOB_TOKEN" --form-string "ref=$CI_DEFAULT_BRANCH" \
+        --form-string "variables[PREVIEW_REF]=$CI_COMMIT_BRANCH" "$api/trigger/pipeline" | jq -r .id)
+      echo "Started $CI_PROJECT_URL/-/pipelines/$id"
+      for i in $(seq 60); do
+        status=$(curl -fsS -H "JOB-TOKEN: $CI_JOB_TOKEN" "$api/pipelines/$id" | jq -r .status)
+        case "$status" in
+          success) echo "Draft is at https://preview.mcgovern.network/"; exit 0 ;;
+          failed|canceled|skipped) echo "Preview pipeline $status" >&2; exit 1 ;;
+        esac
+        sleep 5
+      done
+      echo "Preview still $status after 5 minutes" >&2; exit 1
 
 publish_static_site:
   rules:
